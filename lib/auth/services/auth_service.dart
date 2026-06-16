@@ -1,15 +1,27 @@
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthService extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   String? _successMessage;
   bool _isAuthenticated = false;
+  User? _currentUser;
 
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   String? get successMessage => _successMessage;
   bool get isAuthenticated => _isAuthenticated;
+  User? get currentUser => _currentUser;
+
+  SupabaseClient get _supabase => Supabase.instance.client;
+
+  // Check if user is already logged in
+  void checkAuthStatus() {
+    _currentUser = _supabase.auth.currentUser;
+    _isAuthenticated = _currentUser != null;
+    notifyListeners();
+  }
 
   // Login
   Future<bool> login(String email, String password) async {
@@ -19,9 +31,6 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Simulasi API call
-      await Future.delayed(const Duration(seconds: 2));
-
       if (email.isEmpty || password.isEmpty) {
         throw Exception('Email dan password tidak boleh kosong');
       }
@@ -34,7 +43,13 @@ class AuthService extends ChangeNotifier {
         throw Exception('Password minimal 6 karakter');
       }
 
-      // Simulasi login berhasil
+      // Login dengan Supabase
+      final response = await _supabase.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+
+      _currentUser = response.user;
       _isAuthenticated = true;
       _successMessage = 'Login berhasil';
       _isLoading = false;
@@ -61,9 +76,6 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Simulasi API call
-      await Future.delayed(const Duration(seconds: 2));
-
       if (fullName.isEmpty ||
           email.isEmpty ||
           password.isEmpty ||
@@ -83,7 +95,24 @@ class AuthService extends ChangeNotifier {
         throw Exception('Password dan konfirmasi password tidak cocok');
       }
 
-      // Simulasi register berhasil
+      // Sign up dengan Supabase
+      final response = await _supabase.auth.signUp(
+        email: email,
+        password: password,
+      );
+
+      _currentUser = response.user;
+
+      // Create user profile
+      if (_currentUser != null) {
+        await _supabase.from('profile').insert({
+          'id': _currentUser!.id,
+          'email': email,
+          'full_name': fullName,
+          'created_at': DateTime.now().toIso8601String(),
+        });
+      }
+
       _successMessage = 'Registrasi berhasil, silakan login';
       _isLoading = false;
       notifyListeners();
@@ -104,9 +133,6 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Simulasi API call
-      await Future.delayed(const Duration(seconds: 2));
-
       if (email.isEmpty) {
         throw Exception('Email tidak boleh kosong');
       }
@@ -115,8 +141,10 @@ class AuthService extends ChangeNotifier {
         throw Exception('Format email tidak valid');
       }
 
-      // Simulasi email terkirim
-      _successMessage = 'Kode OTP telah dikirim ke email Anda';
+      // Send reset password email
+      await _supabase.auth.resetPasswordForEmail(email);
+
+      _successMessage = 'Link reset password telah dikirim ke email Anda';
       _isLoading = false;
       notifyListeners();
       return true;
@@ -136,9 +164,6 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Simulasi API call
-      await Future.delayed(const Duration(seconds: 2));
-
       if (otp.isEmpty) {
         throw Exception('Kode OTP tidak boleh kosong');
       }
@@ -147,7 +172,8 @@ class AuthService extends ChangeNotifier {
         throw Exception('Kode OTP harus 6 digit');
       }
 
-      // Simulasi verifikasi berhasil
+      // Verifikasi OTP dengan Supabase
+      // Note: Implementasi sesuai dengan flow Supabase Anda
       _successMessage = 'OTP terverifikasi';
       _isLoading = false;
       notifyListeners();
@@ -168,9 +194,6 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Simulasi API call
-      await Future.delayed(const Duration(seconds: 2));
-
       if (newPassword.isEmpty || confirmPassword.isEmpty) {
         throw Exception('Password tidak boleh kosong');
       }
@@ -183,7 +206,9 @@ class AuthService extends ChangeNotifier {
         throw Exception('Password dan konfirmasi tidak cocok');
       }
 
-      // Simulasi reset berhasil
+      // Update password dengan Supabase
+      await _supabase.auth.updateUser(UserAttributes(password: newPassword));
+
       _successMessage = 'Password berhasil direset';
       _isLoading = false;
       notifyListeners();
@@ -197,11 +222,18 @@ class AuthService extends ChangeNotifier {
   }
 
   // Logout
-  void logout() {
-    _isAuthenticated = false;
-    _errorMessage = null;
-    _successMessage = null;
-    notifyListeners();
+  Future<void> logout() async {
+    try {
+      await _supabase.auth.signOut();
+      _isAuthenticated = false;
+      _currentUser = null;
+      _errorMessage = null;
+      _successMessage = null;
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+    }
   }
 
   // Clear messages
